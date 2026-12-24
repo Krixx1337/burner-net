@@ -19,6 +19,13 @@ using CurlEasyGetinfoFn = CURLcode (*)(CURL*, CURLINFO, ...);
 using CurlSlistAppendFn = curl_slist* (*)(curl_slist*, const char*);
 using CurlSlistFreeAllFn = void (*)(curl_slist*);
 using CurlEasyStrerrorFn = const char* (*)(CURLcode);
+using CurlMultiInitFn = CURLM* (*)();
+using CurlMultiCleanupFn = CURLMcode (*)(CURLM*);
+using CurlMultiAddHandleFn = CURLMcode (*)(CURLM*, CURL*);
+using CurlMultiRemoveHandleFn = CURLMcode (*)(CURLM*, CURL*);
+using CurlMultiPerformFn = CURLMcode (*)(CURLM*, int*);
+using CurlMultiPollFn = CURLMcode (*)(CURLM*, curl_waitfd*, unsigned int, int, int*);
+using CurlMultiInfoReadFn = CURLMsg* (*)(CURLM*, int*);
 
 // Callback types required by curl_global_init_mem.
 using CurlMallocCallback  = void* (*)(size_t size);
@@ -48,6 +55,13 @@ struct CurlApi {
     EncodedPointer<CurlSlistAppendFn> slist_append = nullptr;
     EncodedPointer<CurlSlistFreeAllFn> slist_free_all = nullptr;
     EncodedPointer<CurlEasyStrerrorFn> easy_strerror = nullptr;
+    EncodedPointer<CurlMultiInitFn> multi_init = nullptr;
+    EncodedPointer<CurlMultiCleanupFn> multi_cleanup = nullptr;
+    EncodedPointer<CurlMultiAddHandleFn> multi_add_handle = nullptr;
+    EncodedPointer<CurlMultiRemoveHandleFn> multi_remove_handle = nullptr;
+    EncodedPointer<CurlMultiPerformFn> multi_perform = nullptr;
+    EncodedPointer<CurlMultiPollFn> multi_poll = nullptr;
+    EncodedPointer<CurlMultiInfoReadFn> multi_info_read = nullptr;
     EncodedPointer<CurlGlobalInitMemFn> global_init_mem = nullptr;
     EncodedPointer<CurlGlobalSslSetFn> global_sslset = nullptr;
 };

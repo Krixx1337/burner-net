@@ -70,6 +70,13 @@ CurlApi MakeWrappedCurlApi() {
     api.slist_append = &DefaultCurlSlistAppend;
     api.slist_free_all = &DefaultCurlSlistFreeAll;
     api.easy_strerror = &DefaultCurlEasyStrerror;
+    api.multi_init = &curl_multi_init;
+    api.multi_cleanup = &curl_multi_cleanup;
+    api.multi_add_handle = &curl_multi_add_handle;
+    api.multi_remove_handle = &curl_multi_remove_handle;
+    api.multi_perform = &curl_multi_perform;
+    api.multi_poll = &curl_multi_poll;
+    api.multi_info_read = &curl_multi_info_read;
     api.global_init_mem = reinterpret_cast<CurlGlobalInitMemFn>(&curl_global_init_mem);
     api.global_sslset = reinterpret_cast<CurlGlobalSslSetFn>(&curl_global_sslset);
     return api;
@@ -85,6 +92,13 @@ constexpr std::uint32_t kCurlEasyGetinfoHash = ::burner::net::detail::fnv1a("cur
 constexpr std::uint32_t kCurlSlistAppendHash = ::burner::net::detail::fnv1a("curl_slist_append");
 constexpr std::uint32_t kCurlSlistFreeAllHash = ::burner::net::detail::fnv1a("curl_slist_free_all");
 constexpr std::uint32_t kCurlEasyStrerrorHash = ::burner::net::detail::fnv1a("curl_easy_strerror");
+constexpr std::uint32_t kCurlMultiInitHash = ::burner::net::detail::fnv1a("curl_multi_init");
+constexpr std::uint32_t kCurlMultiCleanupHash = ::burner::net::detail::fnv1a("curl_multi_cleanup");
+constexpr std::uint32_t kCurlMultiAddHandleHash = ::burner::net::detail::fnv1a("curl_multi_add_handle");
+constexpr std::uint32_t kCurlMultiRemoveHandleHash = ::burner::net::detail::fnv1a("curl_multi_remove_handle");
+constexpr std::uint32_t kCurlMultiPerformHash = ::burner::net::detail::fnv1a("curl_multi_perform");
+constexpr std::uint32_t kCurlMultiPollHash = ::burner::net::detail::fnv1a("curl_multi_poll");
+constexpr std::uint32_t kCurlMultiInfoReadHash = ::burner::net::detail::fnv1a("curl_multi_info_read");
 constexpr std::uint32_t kCurlGlobalInitMemHash = ::burner::net::detail::kCurlGlobalInitMemHash;
 constexpr std::uint32_t kCurlGlobalSslSetHash = ::burner::net::detail::kCurlGlobalSslSetHash;
 
@@ -119,7 +133,14 @@ bool IsCurlApiComplete(const CurlApi& api) {
         static_cast<bool>(api.easy_getinfo) &&
         static_cast<bool>(api.slist_append) &&
         static_cast<bool>(api.slist_free_all) &&
-        static_cast<bool>(api.easy_strerror);
+        static_cast<bool>(api.easy_strerror) &&
+        static_cast<bool>(api.multi_init) &&
+        static_cast<bool>(api.multi_cleanup) &&
+        static_cast<bool>(api.multi_add_handle) &&
+        static_cast<bool>(api.multi_remove_handle) &&
+        static_cast<bool>(api.multi_perform) &&
+        static_cast<bool>(api.multi_poll) &&
+        static_cast<bool>(api.multi_info_read);
 }
 
 CurlApi MakeResolvedCurlApi(const ClientConfig& config, detail::RuntimeModuleLease* module_lease) {
@@ -145,6 +166,13 @@ CurlApi MakeResolvedCurlApi(const ClientConfig& config, detail::RuntimeModuleLea
     api.slist_append = ResolveCurlExportByHash<CurlSlistAppendFn>(curl_module, kCurlSlistAppendHash);
     api.slist_free_all = ResolveCurlExportByHash<CurlSlistFreeAllFn>(curl_module, kCurlSlistFreeAllHash);
     api.easy_strerror = ResolveCurlExportByHash<CurlEasyStrerrorFn>(curl_module, kCurlEasyStrerrorHash);
+    api.multi_init = ResolveCurlExportByHash<CurlMultiInitFn>(curl_module, kCurlMultiInitHash);
+    api.multi_cleanup = ResolveCurlExportByHash<CurlMultiCleanupFn>(curl_module, kCurlMultiCleanupHash);
+    api.multi_add_handle = ResolveCurlExportByHash<CurlMultiAddHandleFn>(curl_module, kCurlMultiAddHandleHash);
+    api.multi_remove_handle = ResolveCurlExportByHash<CurlMultiRemoveHandleFn>(curl_module, kCurlMultiRemoveHandleHash);
+    api.multi_perform = ResolveCurlExportByHash<CurlMultiPerformFn>(curl_module, kCurlMultiPerformHash);
+    api.multi_poll = ResolveCurlExportByHash<CurlMultiPollFn>(curl_module, kCurlMultiPollHash);
+    api.multi_info_read = ResolveCurlExportByHash<CurlMultiInfoReadFn>(curl_module, kCurlMultiInfoReadHash);
     api.global_init_mem = ResolveCurlExportByHash<CurlGlobalInitMemFn>(curl_module, kCurlGlobalInitMemHash);
     api.global_sslset = ResolveCurlExportByHash<CurlGlobalSslSetFn>(curl_module, kCurlGlobalSslSetHash);
 #endif

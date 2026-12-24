@@ -61,6 +61,9 @@ private:
     ErrorCode ApplyDnsStrategy(const DnsStrategy& strategy);
     ErrorCode ClearDnsStrategy();
     void WipeResponse(HttpResponse& response) const;
+    CURLcode Perform(CURL* easy);
+    TransferProgress ReadProgress(CURL* easy) const;
+    bool TransferAllowed(const TransferProgress& progress);
 
 private:
     friend class TransportOrchestrator;

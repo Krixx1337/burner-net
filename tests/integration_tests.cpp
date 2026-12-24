@@ -1,5 +1,6 @@
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <chrono>
 #include <string>
 
@@ -189,6 +190,23 @@ TEST_CASE("successful https requests expose timing and tls telemetry") {
     CHECK(response.status_code == 200);
     CHECK(response.telemetry.total_time_seconds >= 0.0);
     CHECK_FALSE(response.telemetry.tls_chain.empty());
+}
+
+TEST_CASE("a cancellable transfer delivers the response and reports its progress") {
+    long long most_downloaded = 0;
+    const auto client = burner::net::ClientBuilder()
+        .WithTransferCancellation([&](const burner::net::TransferProgress& progress) {
+            most_downloaded = (std::max)(most_downloaded, progress.dl_now);
+            return true;
+        })
+        .Build();
+    REQUIRE(client.Ok());
+
+    const auto response = client.client->Get("https://example.com").Send();
+    REQUIRE(response.TransportOk());
+    CHECK(response.status_code == 200);
+    CHECK_FALSE(response.body.empty());
+    CHECK(most_downloaded == static_cast<long long>(response.body.size()));
 }
 
 TEST_CASE("failed response verification wipes staged data") {

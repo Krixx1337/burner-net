@@ -60,7 +60,9 @@ auto client = burner::net::ClientBuilder()
 - Credential providers run once per physical attempt on transport thread.
 - Built-in loopback rejection runs after TLS and before a custom peer guard.
 - Connected-peer guard runs after TLS, before HTTP bytes, on transport thread.
-- Transfer cancellation may run many times on transport thread.
+- Transfer cancellation may run many times on transport thread, also while a
+  DoH lookup waits for its resolver. Keep it cheap: it runs about every 100 ms
+  while the network is idle.
 - Response verifier runs once on caller thread after isolated worker joins.
 
 Callbacks are client-owned. Do not retain callback-scoped views. Synchronize
