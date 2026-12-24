@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cstdarg>
 #include <filesystem>
 #include <cstdint>
@@ -34,7 +35,13 @@
 #include "internal/header_validation.h"
 
 #ifdef _WIN32
+#include <winsock2.h>
 #include <windows.h>
+#else
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
+#include <unistd.h>
 #endif
 
 namespace burner::net {
@@ -1036,6 +1043,105 @@ TEST_CASE("transfer cancellation fails closed") {
     CHECK_FALSE(response.TransportOk());
     CHECK(response.transport_error == burner::net::ErrorCode::TransferCancelled);
     CHECK(response.transport_code != 0);
+}
+
+// Accepts TCP connections from the listen backlog and never answers them.
+class SilentServer final {
+public:
+    SilentServer() {
+#ifdef _WIN32
+        WSADATA data{};
+        REQUIRE(WSAStartup(MAKEWORD(2, 2), &data) == 0);
+#endif
+        m_socket = socket(AF_INET, SOCK_STREAM, 0);
+        sockaddr_in address{};
+        address.sin_family = AF_INET;
+        address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+#ifdef _WIN32
+        int length = sizeof(address);
+#else
+        socklen_t length = sizeof(address);
+#endif
+        REQUIRE(bind(m_socket, reinterpret_cast<sockaddr*>(&address), length) == 0);
+        REQUIRE(listen(m_socket, 8) == 0);
+        REQUIRE(getsockname(m_socket, reinterpret_cast<sockaddr*>(&address), &length) == 0);
+        m_port = ntohs(address.sin_port);
+    }
+
+    ~SilentServer() {
+#ifdef _WIN32
+        closesocket(m_socket);
+        WSACleanup();
+#else
+        close(m_socket);
+#endif
+    }
+
+    SilentServer(const SilentServer&) = delete;
+    SilentServer& operator=(const SilentServer&) = delete;
+
+    [[nodiscard]] std::string DohUrl() const {
+        return "https://127.0.0.1:" + std::to_string(m_port) + "/dns-query";
+    }
+
+private:
+#ifdef _WIN32
+    SOCKET m_socket = INVALID_SOCKET;
+#else
+    int m_socket = -1;
+#endif
+    unsigned m_port = 0;
+};
+
+TEST_CASE("transfer cancellation runs while a DoH resolver does not answer") {
+    const SilentServer resolver;
+    const auto start = std::chrono::steady_clock::now();
+    bool throws = false;
+    auto expected = burner::net::ErrorCode::TransferCancelled;
+    SUBCASE("callback cancels") {}
+    SUBCASE("callback throws") {
+        throws = true;
+        expected = burner::net::ErrorCode::CallbackFailed;
+    }
+
+    auto build_result = burner::net::ClientBuilder()
+        .WithDnsFallback(burner::net::DnsMode::Doh, resolver.DohUrl())
+        .WithTransferCancellation([start, throws](const burner::net::TransferProgress&) {
+            if (std::chrono::steady_clock::now() - start < std::chrono::milliseconds(100)) {
+                return true;
+            }
+            if (throws) {
+                throw 7;
+            }
+            return false;
+        })
+        .Build();
+    REQUIRE(build_result.Ok());
+
+    const auto response = build_result.client->Get("https://silent.invalid/")
+        .WithTimeoutSeconds(5)
+        .Send();
+
+    CHECK(response.transport_error == expected);
+    // Without the polling loop curl asks once a second at best.
+    CHECK(std::chrono::steady_clock::now() - start < std::chrono::milliseconds(800));
+}
+
+TEST_CASE("a cancellable transfer keeps curl's own result") {
+    const SilentServer resolver;
+    auto build_result = burner::net::ClientBuilder()
+        .WithDnsFallback(burner::net::DnsMode::Doh, resolver.DohUrl())
+        .WithTransferCancellation([](const burner::net::TransferProgress&) { return true; })
+        .Build();
+    REQUIRE(build_result.Ok());
+
+    const auto response = build_result.client->Get("https://silent.invalid/")
+        .WithTimeoutSeconds(1)
+        .Send();
+
+    // The resolver timed out before anything was sent.
+    CHECK(response.transport_code == static_cast<int>(CURLE_OPERATION_TIMEDOUT));
+    CHECK(response.transport_error == burner::net::ErrorCode::DnsResolutionFailed);
 }
 
 TEST_CASE("transfer cancellation exception fails closed") {

@@ -663,7 +663,7 @@ HttpResponse CurlHttpClient::PerformOnceInternal(
         response.transport_error = ErrorCode::CurlOptionFailed;
         return response;
     }
-    const CURLcode code = curl_api.easy_perform(easy);
+    const CURLcode code = Perform(easy);
 
     SecureWipe(protocol_scheme);
     SecureWipe(redirect_protocol_scheme);
@@ -851,6 +851,63 @@ bool CurlHttpClient::ShouldRetry(const HttpRequest& request, const HttpResponse&
     }
 
     return false;
+}
+
+TransferProgress CurlHttpClient::ReadProgress(CURL* easy) const {
+    const CurlApi& curl_api = m_session->Api();
+    // Unknown totals read as -1; the progress callback reports them as 0.
+    const auto bytes = [&](CURLINFO info) {
+        curl_off_t value = 0;
+        return curl_api.easy_getinfo(easy, info, &value) == CURLE_OK && value > 0
+            ? static_cast<long long>(value)
+            : 0LL;
+    };
+    return {
+        bytes(CURLINFO_CONTENT_LENGTH_DOWNLOAD_T),
+        bytes(CURLINFO_SIZE_DOWNLOAD_T),
+        bytes(CURLINFO_CONTENT_LENGTH_UPLOAD_T),
+        bytes(CURLINFO_SIZE_UPLOAD_T),
+    };
+}
+
+// While a DoH lookup waits, curl_easy_perform calls the progress callback only
+// about once a second, and libcurl 8.8 still returned seconds after it aborted.
+// A cancellable transfer is therefore driven here and asked between polls.
+CURLcode CurlHttpClient::Perform(CURL* easy) {
+    const CurlApi& curl_api = m_session->Api();
+    if (!m_config.transfer_cancellation) {
+        return curl_api.easy_perform(easy);
+    }
+
+    CURLM* multi = curl_api.multi_init();
+    if (multi == nullptr) {
+        return CURLE_OUT_OF_MEMORY;
+    }
+
+    CURLcode result = CURLE_FAILED_INIT;
+    if (curl_api.multi_add_handle(multi, easy) == CURLM_OK) {
+        int running = 1;
+        while (curl_api.multi_perform(multi, &running) == CURLM_OK) {
+            if (running == 0) {
+                int left = 0;
+                const CURLMsg* message = curl_api.multi_info_read(multi, &left);
+                if (message != nullptr && message->msg == CURLMSG_DONE) {
+                    result = message->data.result;
+                }
+                break;
+            }
+            if (!TransferAllowed(ReadProgress(easy))) {
+                result = CURLE_ABORTED_BY_CALLBACK;
+                break;
+            }
+            if (curl_api.multi_poll(multi, nullptr, 0, 100, nullptr) != CURLM_OK) {
+                break;
+            }
+        }
+        curl_api.multi_remove_handle(multi, easy);
+    }
+    curl_api.multi_cleanup(multi);
+    return result;
 }
 
 bool CurlHttpClient::IsRetryable(ErrorCode error) const noexcept {

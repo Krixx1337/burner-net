@@ -170,19 +170,22 @@ int CurlHttpClient::ProgressCallback(void* clientp, curl_off_t dltotal, curl_off
         static_cast<long long>(ulnow),
     };
 
-    if (self->m_config.transfer_cancellation) {
+    return self->TransferAllowed(progress) ? 0 : 1;
+}
+
+bool CurlHttpClient::TransferAllowed(const TransferProgress& progress) {
+    if (m_config.transfer_cancellation) {
         try {
-            if (!self->m_config.transfer_cancellation(progress)) {
-                self->m_transfer_cancelled = true;
-                return 1;
+            if (!m_config.transfer_cancellation(progress)) {
+                m_transfer_cancelled = true;
+                return false;
             }
         } catch (...) {
-            self->m_callback_failed = true;
-            return 1;
+            m_callback_failed = true;
+            return false;
         }
     }
-
-    return 0;
+    return true;
 }
 
 void CurlHttpClient::WipeResponse(HttpResponse& response) const {
