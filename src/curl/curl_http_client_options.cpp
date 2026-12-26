@@ -149,6 +149,14 @@ ErrorCode CurlHttpClient::ApplyCommonOptions(
         }
     }
 #endif
+    if (!m_config.ca_bundle.empty()) {
+        curl_blob bundle{const_cast<char*>(m_config.ca_bundle.data()),
+                         m_config.ca_bundle.size(), CURL_BLOB_COPY};
+        if (!SetCurlOption(curl_api, easy, CURLOPT_CAPATH, static_cast<const char*>(nullptr)) ||
+            !SetCurlOption(curl_api, easy, CURLOPT_CAINFO_BLOB, &bundle)) {
+            return ErrorCode::CurlOptionFailed;
+        }
+    }
     if (!m_config.pinned_public_keys.empty()) {
         if (m_config.pinned_public_keys.size() >
             (std::numeric_limits<std::size_t>::max)() / 64u) {

@@ -190,6 +190,7 @@ public:
     ClientBuilder& WithVerifyPeer(bool enabled);
     ClientBuilder& WithVerifyHost(bool enabled);
     ClientBuilder& WithUseNativeCa(bool enabled);
+    ClientBuilder& WithCaBundle(std::string_view pem);
     ClientBuilder& WithSystemProxy(bool enabled);
     ClientBuilder& WithMtlsProvider(detail::CompactCallable<bool(MtlsCredentials&)> provider);
     ClientBuilder& WithBearerTokenProvider(TokenProvider provider);
