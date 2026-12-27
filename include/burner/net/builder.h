@@ -190,6 +190,7 @@ public:
     ClientBuilder& WithVerifyPeer(bool enabled);
     ClientBuilder& WithVerifyHost(bool enabled);
     ClientBuilder& WithUseNativeCa(bool enabled);
+    // Trust only the supplied in-memory PEM CA bundle instead of system/file CAs.
     ClientBuilder& WithCaBundle(std::string_view pem);
     ClientBuilder& WithSystemProxy(bool enabled);
     ClientBuilder& WithMtlsProvider(detail::CompactCallable<bool(MtlsCredentials&)> provider);

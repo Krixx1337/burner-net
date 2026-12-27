@@ -142,17 +142,19 @@ ErrorCode CurlHttpClient::ApplyCommonOptions(
         !SetCurlOption(curl_api, easy, CURLOPT_CA_CACHE_TIMEOUT, 0L)) {
         return ErrorCode::CurlOptionFailed;
     }
+    const bool has_custom_ca_bundle = !m_config.ca_bundle.empty();
 #ifdef CURLSSLOPT_NATIVE_CA
-    if (m_config.use_native_ca) {
+    if (m_config.use_native_ca && !has_custom_ca_bundle) {
         if (!SetCurlOption(curl_api, easy, CURLOPT_SSL_OPTIONS, CURLSSLOPT_NATIVE_CA)) {
             return ErrorCode::CurlOptionFailed;
         }
     }
 #endif
-    if (!m_config.ca_bundle.empty()) {
+    if (has_custom_ca_bundle) {
         curl_blob bundle{const_cast<char*>(m_config.ca_bundle.data()),
                          m_config.ca_bundle.size(), CURL_BLOB_COPY};
-        if (!SetCurlOption(curl_api, easy, CURLOPT_CAPATH, static_cast<const char*>(nullptr)) ||
+        if (!SetCurlOption(curl_api, easy, CURLOPT_CAINFO, static_cast<const char*>(nullptr)) ||
+            !SetCurlOption(curl_api, easy, CURLOPT_CAPATH, static_cast<const char*>(nullptr)) ||
             !SetCurlOption(curl_api, easy, CURLOPT_CAINFO_BLOB, &bundle)) {
             return ErrorCode::CurlOptionFailed;
         }

@@ -1972,3 +1972,130 @@ TEST_CASE("transport stays on caller thread when isolation is disabled") {
 
     CHECK(transport_thread_id == caller_thread_id); // No thread hop
 }
+
+TEST_CASE("in-memory CA bundle configures CURLOPT_CAINFO_BLOB and overrides default CA stores") {
+    using namespace burner::net;
+
+    struct CaOptionCapture {
+        bool saw_native_ca = false;
+        bool saw_cainfo_null = false;
+        bool saw_capath_null = false;
+        bool saw_cainfo_blob = false;
+        unsigned int blob_flags = 0;
+        std::string blob_data;
+    };
+
+    static CaOptionCapture* g_capture = nullptr;
+    auto record_setopt = [](CURL*, CURLoption option, ...) -> CURLcode {
+        va_list args;
+        va_start(args, option);
+        if (g_capture != nullptr) {
+            if (option == CURLOPT_CAINFO) {
+                if (va_arg(args, const char*) == nullptr) {
+                    g_capture->saw_cainfo_null = true;
+                }
+            } else if (option == CURLOPT_CAPATH) {
+                if (va_arg(args, const char*) == nullptr) {
+                    g_capture->saw_capath_null = true;
+                }
+            }
+#ifdef CURLSSLOPT_NATIVE_CA
+            else if (option == CURLOPT_SSL_OPTIONS) {
+                if ((va_arg(args, long) & CURLSSLOPT_NATIVE_CA) != 0) {
+                    g_capture->saw_native_ca = true;
+                }
+            }
+#endif
+            else if (option == CURLOPT_CAINFO_BLOB) {
+                const auto* blob = va_arg(args, const curl_blob*);
+                if (blob != nullptr) {
+                    g_capture->saw_cainfo_blob = true;
+                    g_capture->blob_flags = blob->flags;
+                    if (blob->data != nullptr && blob->len > 0) {
+                        g_capture->blob_data.assign(
+                            static_cast<const char*>(blob->data), blob->len);
+                    }
+                }
+            }
+        }
+        va_end(args);
+        return CURLE_OK;
+    };
+    auto noop_perform = [](CURL*) -> CURLcode { return CURLE_COULDNT_CONNECT; };
+
+    constexpr std::string_view kFixturePem =
+        "-----BEGIN CERTIFICATE-----\nMIIBTEST\n-----END CERTIFICATE-----\n";
+
+    // Custom CA bundle replaces file and native CA stores even when use_native_ca stays true.
+    {
+        auto build_result = ClientBuilder()
+            .WithUseNativeCa(true)
+            .WithCaBundle(kFixturePem)
+            .WithStackIsolation(false)
+            .Build();
+        REQUIRE(build_result.Ok());
+
+        auto* api = CurlHttpClientTestAccess::MutableApi(*build_result.client->Raw());
+        REQUIRE(api != nullptr);
+        const auto orig_setopt = api->easy_setopt;
+        const auto orig_perform = api->easy_perform;
+
+        CaOptionCapture capture{};
+        g_capture = &capture;
+        api->easy_setopt = record_setopt;
+        api->easy_perform = noop_perform;
+
+        HttpRequest request{};
+        request.url = "https://example.invalid/";
+        request.retry.max_attempts = 1;
+        request.dns_fallback.use_client_defaults = false;
+        (void)build_result.client->Send(std::move(request));
+
+        api->easy_setopt = orig_setopt;
+        api->easy_perform = orig_perform;
+        g_capture = nullptr;
+
+        CHECK_FALSE(capture.saw_native_ca);
+        CHECK(capture.saw_cainfo_null);
+        CHECK(capture.saw_capath_null);
+        CHECK(capture.saw_cainfo_blob);
+        CHECK(capture.blob_flags == CURL_BLOB_COPY);
+        CHECK(capture.blob_data == kFixturePem);
+    }
+
+    // Without a custom CA bundle, default native CA behavior is preserved.
+    {
+        auto build_result = ClientBuilder()
+            .WithUseNativeCa(true)
+            .WithStackIsolation(false)
+            .Build();
+        REQUIRE(build_result.Ok());
+
+        auto* api = CurlHttpClientTestAccess::MutableApi(*build_result.client->Raw());
+        REQUIRE(api != nullptr);
+        const auto orig_setopt = api->easy_setopt;
+        const auto orig_perform = api->easy_perform;
+
+        CaOptionCapture capture{};
+        g_capture = &capture;
+        api->easy_setopt = record_setopt;
+        api->easy_perform = noop_perform;
+
+        HttpRequest request{};
+        request.url = "https://example.invalid/";
+        request.retry.max_attempts = 1;
+        request.dns_fallback.use_client_defaults = false;
+        (void)build_result.client->Send(std::move(request));
+
+        api->easy_setopt = orig_setopt;
+        api->easy_perform = orig_perform;
+        g_capture = nullptr;
+
+#ifdef CURLSSLOPT_NATIVE_CA
+        CHECK(capture.saw_native_ca);
+#endif
+        CHECK_FALSE(capture.saw_cainfo_blob);
+        CHECK_FALSE(capture.saw_cainfo_null);
+        CHECK_FALSE(capture.saw_capath_null);
+    }
+}
