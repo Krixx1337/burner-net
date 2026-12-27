@@ -85,6 +85,11 @@ ClientBuilder& ClientBuilder::WithUseNativeCa(bool enabled) {
     return *this;
 }
 
+ClientBuilder& ClientBuilder::WithCaBundle(std::string_view pem) {
+    m_config.ca_bundle.assign(pem);
+    return *this;
+}
+
 ClientBuilder& ClientBuilder::WithSystemProxy(bool enabled) {
     m_config.use_system_proxy = enabled;
     return *this;

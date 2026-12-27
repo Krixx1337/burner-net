@@ -440,6 +440,7 @@ struct ClientConfig {
     bool verify_peer = true;
     bool verify_host = true;
     bool use_native_ca = true;
+    DarkString ca_bundle;
     bool use_system_proxy = false;
 
     HeaderMap default_headers;
